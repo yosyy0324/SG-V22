@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Gemini Shooting RPG V22</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@800&display=swap');
+        body { 
+            margin: 0; overflow: hidden; background: #000; 
+            font-family: 'M PLUS Rounded 1c', sans-serif; 
+            touch-action: none; color: white; font-weight: 800;
+            text-shadow: 2px 2px 0 #000;
+        }
+        canvas { display: block; width: 100vw; height: 100vh; }
+        .screen {
+            position: absolute; inset: 0; background: rgba(0,0,0,0.95);
+            display: none; flex-direction: column; align-items: center; padding: 20px;
+            pointer-events: auto; z-index: 100; overflow-y: auto; justify-content: center;
+        }
+        #menu-screen { background: linear-gradient(135deg, #ff8800, #cc4400); justify-content: flex-start; }
+        .large-btn {
+            width: 90%; max-width: 320px; padding: 18px; margin: 12px;
+            font-size: 20px; border-radius: 15px; border: 4px solid #fff; cursor: pointer;
+            background: #333; color: white; font-family: inherit; font-weight: bold;
+            box-shadow: 0 6px 0 #000; transition: 0.1s;
+        }
+        .large-btn:active { transform: translateY(4px); box-shadow: 0 2px 0 #000; }
+        input {
+            width: 80%; max-width: 280px; padding: 15px; font-size: 24px;
+            border-radius: 10px; border: 3px solid #fff; text-align: center; margin-bottom: 20px;
+            font-family: inherit; background: #222; color: #fff;
+        }
+        .gear-slot-container { display: flex; gap: 15px; margin: 20px 0; }
+        .gear-slot { 
+            width: 90px; height: 90px; border: 3px solid #aaa; border-radius: 12px; 
+            background: rgba(255,255,255,0.1); display: flex; flex-direction: column; 
+            align-items: center; justify-content: center; font-size: 11px; cursor: pointer;
+        }
+        .gear-slot b { font-size: 14px; margin-top: 5px; }
+        .card-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; width: 100%; max-width: 400px; margin-bottom: 20px; }
+        .card { aspect-ratio: 1; border-radius: 12px; font-size: 11px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; cursor: pointer; border: 3px solid #555; background: #111; padding: 5px; }
+        .card.selected { border-color: #fff; background: #444; transform: scale(1.05); outline: 4px solid rgba(255,255,255,0.3); }
+        
+        #shop-container { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; max-width: 400px; }
+        .up-btn { background: #222; color: white; border: 2px solid #fff; padding: 12px; font-size: 13px; border-radius: 10px; font-family: inherit; height: 75px; }
+        .up-btn:disabled { opacity: 0.3; filter: grayscale(1); }
+        
+        #battle-ui { position: absolute; top: 10px; right: 10px; text-align: right; display: none; z-index: 10; pointer-events: none; }
+        .hud-text { font-size: 18px; color: #ffd700; -webkit-text-stroke: 1px black; margin-bottom: 2px; }
+        #toast { position: absolute; top: 30%; left: 50%; transform: translate(-50%, -50%); padding: 20px 40px; border-radius: 15px; border: 4px solid #ffd700; background: rgba(0,0,0,0.9); z-index: 1000; display: none; text-align: center; }
+        .achieve-list { width: 100%; max-width: 400px; max-height: 60vh; overflow-y: auto; text-align: left; }
+        .achieve-item { background: #222; padding: 10px; margin-bottom: 8px; border-radius: 8px; border: 1px solid #555; display: flex; justify-content: space-between; align-items: center; }
+        .achieve-item.unlocked { border-color: #ffd700; background: #332200; }
+    </style>
+</head>
+<body>
+    <div id="auth-screen" class="screen" style="display: flex;">
+        <h1 style="font-size: 32px; color:#ffcc00;">GEMINI SHOOTING<br><span style="font-size:18px; color:#fff;">V22 ENEMY EVOLUTION</span></h1>
+        <input type="password" id="pass-input" maxlength="8" placeholder="8桁の数字" inputmode="numeric">
+        <button class="large-btn" style="background:#0088ff;" onclick="handleAuth('login')">ログイン</button>
+        <button class="large-btn" style="background:#444;" onclick="handleAuth('create')">新規データ作成</button>
+    </div>
+
+    <div id="menu-screen" class="screen">
+        <div id="menu-hi" style="font-size: 24px; margin-top:20px;">HI-SCORE: 0</div>
+        <div id="achieve-bonus-info" style="font-size: 12px; color: #ffd700;">実績ボーナス適用中</div>
+        <div class="gear-slot-container">
+            <div class="gear-slot" onclick="openEdit('head')">HEAD<b id="disp-head">未装備</b></div>
+            <div class="gear-slot" onclick="openEdit('body')">BODY<b id="disp-body">未装備</b></div>
+            <div class="gear-slot" onclick="openEdit('legs')">LEGS<b id="disp-legs">未装備</b></div>
+        </div>
+        <button class="large-btn" style="background:#e60000;" onclick="startBattle()">ミッション開始</button>
+        <button class="large-btn" style="background:#555; font-size:16px;" onclick="openAchievements()">実績確認</button>
+    </div>
+
+    <div id="shop-screen" class="screen">
+        <h2 style="color:#ffcc00;">FIELD SHOP</h2>
+        <p id="shop-money" style="font-size:36px; color:#fff;">¥0</p>
+        <div id="shop-container"></div>
+        <button class="large-btn" style="background:#00aaff;" onclick="closeShop()">次のウェーブへ</button>
+    </div>
+
+    <div id="edit-screen" class="screen">
+        <h2 id="edit-title">装備選択</h2>
+        <div id="item-desc" style="width:90%; min-height:80px; background:#111; padding:10px; border-radius:10px; margin-bottom:15px; font-size:14px; text-align: center;">選択してください</div>
+        <div class="card-grid" id="edit-grid"></div>
+        <button class="large-btn" onclick="toMenu()">完了</button>
+    </div>
+
+    <div id="achieve-screen" class="screen">
+        <h2 style="color:#ffd700;">実績一覧</h2>
+        <div id="achieve-list" class="achieve-list"></div>
+        <button class="large-btn" onclick="toMenu()">戻る</button>
+    </div>
+
+    <div id="battle-ui">
+        <div id="b-money" class="hud-text">¥0</div>
+        <div id="b-pow" class="hud-text">ATK: 1.00</div>
+        <div id="b-spd" class="hud-text">SPD: 2.00</div>
+        <div id="b-timer" class="hud-text" style="font-size:40px; color:#fff;">30</div>
+    </div>
+    <div id="toast"><div id="toast-name">ITEM</div></div>
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const ACCOUNTS_KEY = 'gemini_rpg_v22';
+        let currentID = ""; 
+        let userData = { hiScore:0, inventory:[], equip:{head:null, body:null, legs:null}, stats:{totalKills:0, totalBoss:0}, achievements:[] };
+        
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+        window.addEventListener('resize', resize); resize();
+
+        const GEAR = {
+            'h_leather': { type:'head', name:'革のヘルム', rare:'white', p:0.1, desc:'威力+0.1' },
+            'h_wood':    { type:'head', name:'木のヘルム', rare:'white', f:0.05, desc:'連射+0.05' },
+            'h_stone':   { type:'head', name:'石のヘルム', rare:'blue', p:0.25, desc:'威力+0.25' },
+            'h_iron':    { type:'head', name:'鉄のヘルム', rare:'blue', f:0.1, desc:'連射+0.1' },
+            'h_gold':    { type:'head', name:'金のヘルム', rare:'purple', p:0.4, desc:'威力+0.4' },
+            'h_dia':     { type:'head', name:'ダイヤ頭', rare:'gold', p:0.5, desc:'威力+0.5' },
+            'h_platinum': { type:'head', name:'冠', rare:'platinum', p:0.5, sizeMult:1.25, skill:'crown', desc:'威力+0.5, 全敵停止(9秒毎)' },
+            'b_leather': { type:'body', name:'革の鎧', rare:'white', p:0.1, desc:'威力+0.1' },
+            'b_suit':    { type:'body', name:'スーツ', rare:'purple', skill:'suit', desc:'所持金+1000/5%引' },
+            'b_platinum': { type:'body', name:'王の装束', rare:'platinum', p:0.5, sizeMult:1.25, skill:'king_attire', desc:'威力+0.5, 全敵HP半減(25秒毎)' },
+            'l_socks':   { type:'legs', name:'靴下', rare:'white', p:0.1, desc:'威力+0.1' },
+            'l_king':    { type:'legs', name:'キング足', rare:'gold', skill:'king', desc:'7秒毎に黄金の輝き(全敵HP-25%)' },
+            'l_platinum': { type:'legs', name:'超キング足', rare:'platinum', p:0.5, sizeMult:1.25, skill:'super_king', desc:'威力+0.5, 弾大, 7秒毎黄金' }
+        };
+
+        const ACHIEVEMENTS = [
+            { id: 'score_10k', name: 'スコア1万突破', cond: u => u.hiScore >= 10000 },
+            { id: 'score_100k', name: 'スコア10万突破', cond: u => u.hiScore >= 100000 },
+            { id: 'kill_100', name: '敵100体討伐', cond: u => u.stats.totalKills >= 100 },
+            { id: 'kill_1000', name: '敵1000体討伐', cond: u => u.stats.totalKills >= 1000 },
+            { id: 'boss_10', name: 'ボス10体討伐', cond: u => u.stats.totalBoss >= 10 },
+            { id: 'gear_10', name: '装備10種収集', cond: u => u.inventory.length >= 10 },
+            { id: 'gear_all', name: '全装備コンプリート', cond: u => u.inventory.length >= Object.keys(GEAR).length }
+        ];
+
+        let SHOP_ITEMS = [];
+        function initShopItems() {
+            return [
+                { id: 'power',  name: '威力UP', cost: 100, scale:1.35, action: (u) => u.up.p += 0.25 },
+                { id: 'freq',   name: '連射UP', cost: 100, scale:1.35, limit: 15, count:0, action: (u, item) => { item.count++; } },
+                { id: 'size',   name: '弾サイズ', cost: 80, scale:1.4, limit: 10, count:0, action: (u, item) => { u.up.size += 1.1; item.count++; } },
+                { id: 'poison', name: '毒', cost: 500, once:true, desc:'35%で毒弾/継続ダメ' },
+                { id: 'stop_s', name: '氷結停止弾', cost: 700, once:true, desc:'命中時1.3秒停止' },
+                { id: 'beam',   name: '高出力ビーム', cost: 1000, once:true, desc:'7秒毎/2秒射撃' },
+                { id: 'double', name: '二連装銃', cost: 2000, once:true },
+                { id: 'drop_up', name: 'ドロップUP', cost: 1000, once:true },
+                { id: 'crit',   name: 'クリティカル', cost: 900, once:true },
+                { id: 'bh',     name: 'ブラックホール', cost: 1000, once:true },
+                { id: 'pierce', name: '貫通弾', cost: 800, once:true },
+                { id: 'laser',  name: '横薙レーザー', cost: 1100, once:true, desc:'中央固定ライン' },
+                { id: 'rico',   name: '超跳弾', cost: 750, once:true, desc:'反射/HP半減弾' },
+                { id: 'slow',   name: '重力ゾーン', cost: 850, once:true, desc:'画面下部減速' },
+                { id: 'missile', name: 'ミサイル', cost: 1500, once:true, desc:'4秒毎/範囲爆風' }
+            ];
+        }
+
+        function getAccounts() { return JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || "{}"); }
+        function save() { if(currentID==="DEV") return; let accounts = getAccounts(); accounts[currentID] = userData; localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts)); }
+
+        function handleAuth(mode) {
+            const pass = document.getElementById('pass-input').value;
+            if(pass.length !== 8) return;
+            if(pass === "88888888") {
+                currentID = "DEV"; userData = { hiScore: 999999, inventory: Object.keys(GEAR), equip: { head: 'h_platinum', body: 'b_platinum', legs: 'l_platinum' }, stats: { totalKills: 999, totalBoss: 99 }, achievements: ACHIEVEMENTS.map(a=>a.id) };
+                toMenu(); return;
+            }
+            let accounts = getAccounts();
+            if(mode === 'login') { if(!accounts[pass]) return; currentID = pass; userData = accounts[pass]; toMenu(); } 
+            else { currentID = pass; userData = { hiScore: 0, inventory: [], equip: { head: null, body: null, legs: null }, stats: { totalKills: 0, totalBoss: 0 }, achievements: [] }; save(); toMenu(); }
+        }
+
+        function checkAchievements() {
+            ACHIEVEMENTS.forEach(a => { if(!userData.achievements.includes(a.id) && a.cond(userData)) userData.achievements.push(a.id); });
+            save();
+        }
+
+        function toMenu() {
+            state = 'menu'; checkAchievements();
+            document.querySelectorAll('.screen').forEach(s => s.style.display = 'none');
+            document.getElementById('menu-screen').style.display = 'flex';
+            document.getElementById('menu-hi').innerText = `HI-SCORE: ${Math.floor(userData.hiScore)}`;
+            document.getElementById('disp-head').innerText = userData.equip.head ? GEAR[userData.equip.head].name : "未装備";
+            document.getElementById('disp-body').innerText = userData.equip.body ? GEAR[userData.equip.body].name : "未装備";
+            document.getElementById('disp-legs').innerText = userData.equip.legs ? GEAR[userData.equip.legs].name : "未装備";
+            const bonusCount = userData.achievements.length;
+            document.getElementById('achieve-bonus-info').innerText = `実績ボーナス: 威力+${(bonusCount*0.1).toFixed(1)} / 連射+${(bonusCount*0.02).toFixed(2)}`;
+        }
+
+        function openAchievements() {
+            state = 'achieve'; document.querySelectorAll('.screen').forEach(s => s.style.display = 'none');
+            document.getElementById('achieve-screen').style.display = 'flex';
+            const list = document.getElementById('achieve-list'); list.innerHTML = '';
+            ACHIEVEMENTS.forEach(a => { const unlocked = userData.achievements.includes(a.id); list.innerHTML += `<div class="achieve-item ${unlocked?'unlocked':''}"><div>${a.name}</div><div style="font-size:20px;">${unlocked?'★':'🔒'}</div></div>`; });
+        }
+
+        function openEdit(part) {
+            state = 'edit'; document.querySelectorAll('.screen').forEach(s => s.style.display = 'none');
+            document.getElementById('edit-screen').style.display = 'flex';
+            document.getElementById('edit-title').innerText = `${part.toUpperCase()} 選択`;
+            const grid = document.getElementById('edit-grid'); grid.innerHTML = '';
+            userData.inventory.filter(id => GEAR[id].type === part).forEach(id => {
+                const g = GEAR[id]; const card = document.createElement('div'); card.className = `card rarity-${g.rare} ${userData.equip[part] === id ? 'selected' : ''}`;
+                card.innerHTML = `<b>${g.name}</b>`;
+                card.onclick = () => { document.getElementById('item-desc').innerHTML = `<b>${g.name}</b><br>${g.desc}<br><button class="large-btn" style="height:40px; font-size:14px; margin-top:5px;" onclick="doEquip('${part}','${id}')">決定</button>`; };
+                grid.appendChild(card);
+            });
+        }
+        function doEquip(part, id) { userData.equip[part] = id; save(); openEdit(part); }
+
+        let state = 'auth', gameData = {}, lastTime = 0;
+        const player = { x: 0, y: 0, w: 50, h: 50 };
+
+        function startBattle() {
+            SHOP_ITEMS = initShopItems();
+            SHOP_ITEMS.forEach(i => i.currentCost = i.cost);
+            document.querySelectorAll('.screen').forEach(s => s.style.display = 'none');
+            document.getElementById('battle-ui').style.display = 'block';
+
+            const h = GEAR[userData.equip.head] || {}, b = GEAR[userData.equip.body] || {}, l = GEAR[userData.equip.legs] || {};
+            const bonusCount = userData.achievements.length;
+            player.x = canvas.width/2 - 25; player.y = canvas.height - 120;
+
+            gameData = {
+                money: (b.skill === 'suit' || currentID === "DEV" ? 1000 : 0), score: 0, time: 30, total: 0,
+                up: { p: 1.0 + (h.p||0) + (b.p||0) + (l.p||0) + (bonusCount * 0.1), baseF: 2.0 + (h.f||0) + (b.f||0) + (l.f||0) + (bonusCount * 0.02), size: 8 * (h.sizeMult||1) * (b.sizeMult||1) * (l.sizeMult||1) },
+                bullets: [], enemies: [],
+                timers: { spawn:0, shoot:0, king:0, crown:0, king_attire:0, goldFlash:0, beam:0, beamLife:0, rico:0, missile:0, misWarning:0, misX:0, misY:0, beamDmg:0, poisonDmg:0 },
+                bossMode: false, bossHP: 0, bossMax: 300, bossX: canvas.width/2-50, bossDir: 1, nextBossTime: 120, bossBase: 300,
+                stopTime: 0, sessionKills: 0, sessionBoss: 0,
+                skills: { crown: h.skill==='crown', suit: b.skill==='suit', king_attire: b.skill==='king_attire', king: l.skill==='king', super_king: l.skill==='super_king' }
+            };
+            state = 'battle'; lastTime = performance.now(); requestAnimationFrame(loop);
+        }
+
+        function loop() { if(state !== 'battle' && state !== 'shop') return; const now = performance.now(); const dt = Math.min((now - lastTime)/1000, 0.1); lastTime = now; update(dt); draw(); requestAnimationFrame(loop); }
+
+        function update(dt) {
+            const gd = gameData; if(state === 'shop') return;
+            if (gd.stopTime > 0) gd.stopTime -= dt; else { gd.time -= dt; gd.total += dt; }
+            if(gd.time <= 0) { if(gd.bossMode) { gameOver(); return; } else { openShop(); return; } }
+            if(!gd.bossMode && gd.total >= gd.nextBossTime) { gd.bossMode = true; gd.bossHP = gd.bossMax; gd.time = 40; gd.enemies = []; openShop(); return; }
+
+            const currentRPS = gd.up.baseF + (SHOP_ITEMS.find(i=>i.id==='freq').count * 0.05);
+            document.getElementById('b-money').innerText = `¥${Math.floor(gd.money)}`;
+            document.getElementById('b-pow').innerText = `ATK: ${gd.up.p.toFixed(2)}`;
+            document.getElementById('b-spd').innerText = `SPD: ${currentRPS.toFixed(2)}`;
+            document.getElementById('b-timer').innerText = Math.ceil(gd.time);
+
+            // 敵HP成長計算
+            // 初期HP 2~5. 15秒毎に1.08倍. 120秒後から1.2倍
+            const growthRate = gd.total < 120 ? 1.08 : 1.2;
+            const growthCycles = Math.floor(gd.total / 15);
+            const hpMultiplier = Math.pow(growthRate, growthCycles);
+
+            // 通常射撃
+            gd.timers.shoot += dt;
+            if(gd.timers.shoot >= 1/currentRPS) {
+                gd.timers.shoot = 0;
+                let isCrit = SHOP_ITEMS.find(i=>i.id==='crit').bought && Math.random()<0.25;
+                let isBH = SHOP_ITEMS.find(i=>i.id==='bh').bought && Math.random()<0.04;
+                let hasPoison = SHOP_ITEMS.find(i=>i.id==='poison').bought && Math.random()<0.35;
+                let hasPierce = SHOP_ITEMS.find(i=>i.id==='pierce').bought;
+                let pos = SHOP_ITEMS.find(i=>i.id==='double').bought ? [{x:player.x+5}, {x:player.x+player.w-15}] : [{x:player.x+player.w/2-5}];
+                pos.forEach(pp => { gd.bullets.push({ x:pp.x, y:player.y, w:gd.up.size, h:gd.up.size*2.5, vx:0, vy:-650, p:gd.up.p*(isCrit?3:1), bh:isBH, poison:hasPoison, crit:isCrit, pierce:hasPierce, hits:[] }); });
+            }
+
+            // 特殊兵装 & ターゲット処理
+            const targets = gd.bossMode ? [{isBoss:true, x:gd.bossX, y:50, w:100, h:100, hp:gd.bossHP, max:gd.bossMax}] : gd.enemies;
+
+            gd.timers.poisonDmg += dt;
+            if(gd.timers.poisonDmg >= 0.1) {
+                gd.timers.poisonDmg = 0;
+                targets.forEach(t => { if(t.poisoned) applyDamage(t, t.max * 0.005); });
+            }
+
+            if(SHOP_ITEMS.find(i=>i.id==='beam').bought) {
+                gd.timers.beam += dt;
+                if(gd.timers.beam >= 7) { gd.timers.beam = 0; gd.timers.beamLife = 2.0; }
+                if(gd.timers.beamLife > 0) {
+                    gd.timers.beamLife -= dt; gd.timers.beamDmg += dt;
+                    if(gd.timers.beamDmg >= 0.1) {
+                        gd.timers.beamDmg = 0;
+                        const bx = player.x + player.w*0.05, bw = player.w*0.9;
+                        targets.forEach(t => { if(t.x < bx+bw && t.x+t.w > bx) applyDamage(t, 0.5); });
+                    }
+                }
+            }
+
+            if(SHOP_ITEMS.find(i=>i.id==='laser').bought) {
+                const ly = canvas.height / 2;
+                targets.forEach(t => { if(t.y < ly && t.y+t.h > ly) applyDamage(t, (t.hp*0.2 + 3)*dt*10); });
+            }
+
+            if(SHOP_ITEMS.find(i=>i.id==='rico').bought) {
+                gd.timers.rico += dt;
+                if(gd.timers.rico >= 5) { gd.timers.rico = 0; gd.bullets.push({ x:player.x, y:player.y, w:20, h:20, vx:400, vy:-400, rico:true, hits:[] }); }
+            }
+
+            if(SHOP_ITEMS.find(i=>i.id==='missile').bought) {
+                gd.timers.missile += dt;
+                if(gd.timers.missile >= 4) { gd.timers.missile = 0; gd.timers.misWarning = 1.0; gd.timers.misX = Math.random()*(canvas.width-100); gd.timers.misY = Math.random()*(canvas.height-200); }
+                if(gd.timers.misWarning > 0) {
+                    gd.timers.misWarning -= dt;
+                    if(gd.timers.misWarning <= 0) {
+                        const range = 150;
+                        targets.forEach(t => { if(t.x < gd.timers.misX+range && t.x+t.w > gd.timers.misX-range && t.y < gd.timers.misY+range && t.y+t.h > gd.timers.misY-range) applyDamage(t, t.isBoss ? 30 : (t.hp*0.5 + 3)); });
+                        gd.timers.misShowBang = 0.5;
+                    }
+                }
+                if(gd.timers.misShowBang > 0) gd.timers.misShowBang -= dt;
+            }
+
+            if(gd.skills.king || gd.skills.super_king) { 
+                gd.timers.king += dt; if(gd.timers.king >= 7) { gd.timers.king = 0; gd.timers.goldFlash = 0.3; targets.forEach(e => e.hp *= 0.75); } 
+            }
+            if(gd.timers.goldFlash > 0) gd.timers.goldFlash -= dt;
+
+            // 弾移動
+            gd.bullets.forEach((b, bi) => {
+                b.x += b.vx * dt; b.y += b.vy * dt;
+                if(b.rico) { if(b.x < 0 || b.x > canvas.width) b.vx *= -1; if(b.y < 0 || b.y > canvas.height) b.vy *= -1; }
+                if(b.y < -100 || b.y > canvas.height + 100) { gd.bullets.splice(bi, 1); return; }
+                targets.forEach(en => {
+                    if(checkHit(b, en) && !b.hits.includes(en)) {
+                        b.hits.push(en);
+                        if(b.poison) en.poisoned = true;
+                        if(SHOP_ITEMS.find(i=>i.id==='stop_s').bought) gd.stopTime = 1.3;
+                        if(b.rico) applyDamage(en, en.isBoss ? 30 : en.hp*0.5);
+                        else applyDamage(en, b.bh ? (en.isBoss?50:1000) : b.p);
+                        if(!b.pierce && !b.rico) gd.bullets.splice(bi, 1);
+                    }
+                });
+            });
+
+            // 敵移動 & 生成
+            if (gd.stopTime <= 0) {
+                if(!gd.bossMode) {
+                    gd.timers.spawn += dt;
+                    if(gd.timers.spawn >= 1.5) {
+                        gd.timers.spawn = 0;
+                        let baseHp = (2 + Math.random() * 3) * hpMultiplier;
+                        let baseSpeed = 100 + (gd.total/10);
+                        let size = 50, color = '#0f4', speedMult = 1.0;
+
+                        const roll = Math.random();
+                        if(roll < 0.05) { // アサシン
+                            color = '#33f'; speedMult = 1.5;
+                        } else if(roll < 0.10) { // タンク
+                            color = '#ff0'; speedMult = 0.8; size *= 1.8; baseHp *= 1.8;
+                        }
+
+                        gd.enemies.push({ x: Math.random()*(canvas.width-size), y: -size, w: size, h: size, hp: baseHp, max: baseHp, s: baseSpeed * speedMult, color: color, poisoned: false });
+                    }
+                } else { gd.bossX += gd.bossDir * 120 * dt; if(gd.bossX < 0 || gd.bossX > canvas.width-100) gd.bossDir *= -1; }
+                
+                gd.enemies.forEach((e, ei) => {
+                    let zoneMult = 1.0;
+                    if(SHOP_ITEMS.find(i=>i.id==='slow').bought && e.y > canvas.height - 300) zoneMult = 0.5;
+                    e.y += e.s * zoneMult * dt;
+                    if(e.y > canvas.height - 110) gameOver();
+                    if(e.hp <= 0) { gd.money += Math.floor(e.max*10); gd.score += 100; gd.sessionKills++; checkDrop(false); gd.enemies.splice(ei,1); }
+                });
+            }
+            if(gd.bossMode) {
+                gd.bossHP = targets[0].hp;
+                if(gd.bossHP <= 0) { 
+                    gd.bossMode = false; gd.money += 1500; gd.sessionBoss++; 
+                    gd.bossMax += 300; // ボスHPを次回+300
+                    gd.nextBossTime = gd.total + 120;
+                    checkDrop(true); openShop(); 
+                }
+            }
+        }
+
+        function applyDamage(t, d) { if(t.isBoss) gameData.bossHP -= d; t.hp -= d; }
+        function checkHit(a, b) { return a.x < b.x+b.w && a.x+a.w > b.x && a.y < b.y+b.h && a.y+a.h > b.y; }
+        
+        function checkDrop(isBoss) {
+            let chance = isBoss ? 0.3 : 0.02;
+            if(SHOP_ITEMS.find(i=>i.id==='drop_up').bought) chance *= 1.5;
+            if(Math.random() < chance) {
+                const r = Math.random()*100;
+                let rare = r<5?'platinum':r<20?'gold':r<40?'purple':r<65?'blue':'white';
+                const keys = Object.keys(GEAR).filter(k => GEAR[k].rare === rare);
+                const dropId = keys[Math.floor(Math.random()*keys.length)];
+                if(dropId && !userData.inventory.includes(dropId)) { userData.inventory.push(dropId); save(); showToast(GEAR[dropId].name); }
+            }
+        }
+
+        function showToast(name) { const t = document.getElementById('toast'); document.getElementById('toast-name').innerText = "GET: " + name; t.style.display = 'block'; setTimeout(() => t.style.display = 'none', 3000); }
+        function gameOver() { if(gameData.score > userData.hiScore) userData.hiScore = gameData.score; userData.stats.totalKills += gameData.sessionKills; userData.stats.totalBoss += gameData.sessionBoss; save(); alert(`GAME OVER\nSCORE: ${Math.floor(gameData.score)}`); toMenu(); }
+
+        function draw() {
+            ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+            if(state !== 'battle' && state !== 'shop') return;
+            const gd = gameData;
+
+            if(SHOP_ITEMS.find(i=>i.id==='slow').bought) { ctx.fillStyle = 'rgba(255, 0, 0, 0.2)'; ctx.fillRect(0, canvas.height - 300, canvas.width, 190); }
+            if(SHOP_ITEMS.find(i=>i.id==='laser').bought) { ctx.strokeStyle = '#f0f'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(0, canvas.height/2); ctx.lineTo(canvas.width, canvas.height/2); ctx.stroke(); }
+            if(gd.timers.misWarning > 0) { ctx.fillStyle = 'red'; ctx.beginPath(); ctx.arc(gd.timers.misX, gd.timers.misY, 10, 0, Math.PI*2); ctx.fill(); }
+            if(gd.timers.misShowBang > 0) { ctx.fillStyle = 'rgba(255, 100, 0, 0.6)'; ctx.beginPath(); ctx.arc(gd.timers.misX, gd.timers.misY, 150, 0, Math.PI*2); ctx.fill(); }
+            if(gd.timers.beamLife > 0) { ctx.fillStyle = 'rgba(0, 255, 255, 0.7)'; ctx.fillRect(player.x + player.w*0.05, 0, player.w*0.9, player.y); }
+            if(gd.timers.goldFlash > 0) { ctx.fillStyle = `rgba(255, 215, 0, ${gd.timers.goldFlash * 2})`; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+
+            ctx.fillStyle = '#fff'; ctx.fillRect(player.x, player.y, player.w, player.h);
+            gd.bullets.forEach(b => { ctx.fillStyle = b.poison?'#a0f':b.rico?'#ff0':b.bh?'#50f':b.crit?'#f00':'#fff'; ctx.fillRect(b.x, b.y, b.w, b.h); });
+            
+            ctx.font = 'bold 20px "M PLUS Rounded 1c"'; ctx.textAlign = 'center';
+            gd.enemies.forEach(e => { 
+                ctx.fillStyle = e.poisoned ? '#a0f' : e.color; 
+                ctx.fillRect(e.x, e.y, e.w, e.h); 
+                ctx.fillStyle='#fff'; ctx.fillText(Math.ceil(e.hp), e.x+e.w/2, e.y + e.h/2 + 10); 
+            });
+            if(gd.bossMode) { 
+                ctx.fillStyle = gd.bossPoisoned ? '#a0f' : '#f33'; 
+                ctx.fillRect(gd.bossX, 50, 100, 100); 
+                ctx.fillStyle='#fff'; ctx.fillText(Math.ceil(gd.bossHP), gd.bossX+50, 115); 
+            }
+            ctx.strokeStyle = '#f00'; ctx.lineWidth = 2; ctx.strokeRect(0, canvas.height-110, canvas.width, 2);
+        }
+
+        function openShop() {
+            state = 'shop'; document.getElementById('shop-screen').style.display = 'flex';
+            document.getElementById('shop-money').innerText = `¥${Math.floor(gameData.money)}`;
+            const con = document.getElementById('shop-container'); con.innerHTML = '';
+            const discount = gameData.skills.suit ? 0.95 : 1.0;
+            SHOP_ITEMS.forEach(item => {
+                const cost = Math.ceil(item.currentCost * discount); 
+                const btn = document.createElement('button'); btn.className = 'up-btn'; btn.innerHTML = `${item.name}<br>¥${cost}`;
+                if((item.limit && item.count >= item.limit) || (item.once && item.bought)) btn.disabled = true;
+                btn.onclick = () => { if(gameData.money >= cost) { gameData.money -= cost; if(item.once) item.bought = true; else item.action(gameData, item); item.currentCost *= item.scale; openShop(); } };
+                con.appendChild(btn);
+            });
+        }
+        function closeShop() { document.getElementById('shop-screen').style.display = 'none'; state = 'battle'; gameData.time = 30; lastTime = performance.now(); }
+
+        canvas.addEventListener('touchmove', e => { e.preventDefault(); player.x = e.touches[0].clientX - player.w/2; }, {passive: false});
+        canvas.addEventListener('mousemove', e => { player.x = e.clientX - player.w/2; });
+    </script>
+</body>
+</html>
